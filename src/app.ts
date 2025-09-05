@@ -44,9 +44,6 @@ app.use(express.json());
 
 /**
  * Retrieve a customer by ID.
- * @route GET /api/customers/:id
- * @param req - Express request object
- * @param res - Express response object
  */
 app.get("/api/customers/:id", (req: Request, res: Response): void => {
     const customerId: number = parseInt(req.params.id);
@@ -62,9 +59,6 @@ app.get("/api/customers/:id", (req: Request, res: Response): void => {
 
 /**
  * Record a purchase for a customer and update status based on points.
- * @route POST /api/customers/:id/purchase
- * @param req - Express request object
- * @param res - Express response object
  */
 app.post("/api/customers/:id/purchase", (req: Request, res: Response): void => {
     const customerId: number = parseInt(req.params.id);
@@ -76,17 +70,28 @@ app.post("/api/customers/:id/purchase", (req: Request, res: Response): void => {
         return;
     }
 
-    const purchaseAmount: number = req.body.amount;
+    const purchaseAmount: number = Number(req.body.amount);
     const storeLocation: string = req.body.storeLocation;
+
+    if (isNaN(purchaseAmount) || purchaseAmount <= 0) {
+        res.status(400).send("Invalid purchase amount");
+        return;
+    }
 
     customer.points += Math.floor(purchaseAmount / 10);
     customer.lastPurchaseDate = new Date().toISOString();
 
+    // Update status only if it actually changes
+    const oldStatus = customer.status;
     if (customer.points >= 750) {
         customer.status = "GOLD";
-        customer.lastStatusChange = new Date().toISOString();
     } else if (customer.points >= 500) {
         customer.status = "SILVER";
+    } else {
+        customer.status = "BRONZE";
+    }
+
+    if (customer.status !== oldStatus) {
         customer.lastStatusChange = new Date().toISOString();
     }
 
@@ -94,10 +99,7 @@ app.post("/api/customers/:id/purchase", (req: Request, res: Response): void => {
 });
 
 /**
- * Update customer preferences, such as notifications, preferred store, and email.
- * @route PATCH /api/customers/:id/preferences
- * @param req - Express request object
- * @param res - Express response object
+ * Update customer preferences.
  */
 app.patch(
     "/api/customers/:id/preferences",
@@ -124,5 +126,27 @@ app.patch(
         res.json(customer);
     }
 );
+
+/**
+ * Loyalty program statistics endpoint (FEATURE-892)
+ */
+app.get("/api/customers/statistics", (req: Request, res: Response): void => {
+    const stats = {
+        totalCustomers: customers.length,
+        totalPoints: customers.reduce((sum, c) => sum + c.points, 0),
+        statusCounts: {
+            GOLD: 0,
+            SILVER: 0,
+            BRONZE: 0,
+        },
+    };
+
+    // Count customers per status in a single pass
+    customers.forEach((c) => {
+        stats.statusCounts[c.status]++;
+    });
+
+    res.json(stats);
+});
 
 export default app;
